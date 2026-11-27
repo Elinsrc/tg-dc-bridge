@@ -93,37 +93,6 @@ class TelegramFormatter:
         return None
 
     @classmethod
-    def spoiler_markup(cls, text: str, entities) -> str:
-        if not text:
-            return ""
-        text = str(text)
-        index = cls.utf16_index(text)
-        opens: set[int] = set()
-        closes: set[int] = set()
-        for e in entities or []:
-            if e.type.name != "SPOILER":
-                continue
-            start = index.get(e.offset)
-            end = index.get(e.offset + e.length)
-            if start is None or end is None or start >= end:
-                continue
-            opens.add(start)
-            closes.add(end)
-        if not opens:
-            return text
-
-        out: list[str] = []
-        for i in range(len(text) + 1):
-            if i in closes:
-                out.append("||")
-            if i in opens:
-                out.append("||")
-            if i == len(text):
-                break
-            out.append(text[i])
-        return "".join(out)
-
-    @classmethod
     def entities_to_discord(cls, text: str, entities) -> str:
         if not text:
             return ""

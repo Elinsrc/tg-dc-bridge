@@ -46,17 +46,12 @@ class TelegramHandlers:
             return
 
         sender_name, _ = self.fmt.sender_info(message)
-        avatar_url = self.fmt.avatar_url(message)
-
         header = await self._reply_header(message) + self._forward_header(message)
         text = self.fmt.text_for_discord(message) or self.fmt.special_text(message)
-        body = text
 
         collected = await self.media.collect(message)
-        if collected.drop_text:
-            body = ""
-        if collected.notes:
-            body = "\n".join(filter(None, [body, *collected.notes]))
+        body = "" if collected.drop_text else text
+        body = "\n".join(filter(None, [body, *collected.notes]))
 
         content = f"{header}{body}".strip()
         if not content and not collected.files:
@@ -66,8 +61,9 @@ class TelegramHandlers:
             dc_msg = await self.discord.send_as_user(
                 content=content[:DC_TEXT_LIMIT] if content else discord.utils.MISSING,
                 username=sender_name,
-                avatar_url=avatar_url,
+                avatar_url=self.fmt.avatar_url(message),
                 files=collected.files or discord.utils.MISSING,
+                reply_header=header,
             )
             if dc_msg:
                 await self.store.save(MsgLink(
@@ -98,7 +94,11 @@ class TelegramHandlers:
 
         content = f"{link.reply_header}{new_body}".strip()
         try:
-            await self.discord.edit_as_user(link.dc_id, content[:DC_TEXT_LIMIT] if content else None)
+            await self.discord.edit_as_user(
+                link.dc_id,
+                content[:DC_TEXT_LIMIT] if content else None,
+                reply_header=link.reply_header,
+            )
             logger.info("TG edit -> DC | tg={} dc={}", message.id, link.dc_id)
         except Exception as e:
             logger.error("Webhook edit error: {!r}", e)
@@ -113,35 +113,17 @@ class TelegramHandlers:
         if not reply:
             return ""
 
-        entities = reply.entities if reply.text else reply.caption_entities
-        raw = self.fmt.spoiler_markup(str(reply.text or reply.caption or ""), entities)
-
-        if reply.from_user and reply.from_user.is_self:
-            author = raw.split(":", 1)[0].strip() if ":" in raw else "Discord"
-            snippet = raw.split(":", 1)[1].strip() if ":" in raw else raw
-        else:
-            author, _ = self.fmt.sender_info(reply)
-            snippet = raw or "[Media]"
-
-        snippet = snippet.replace("\n", " ").strip()
-        if len(snippet) > 70:
-            snippet = snippet[:67] + "..."
-        if snippet.count("||") % 2:
-            snippet += "||"
-        if not snippet:
-            snippet = "[Media]"
-
         link = await self.store.get_by_tg(reply.id)
         if link:
-            url = (
-                f"https://discord.com/channels/{link.guild_id}/"
-                f"{self.settings.discord_channel_id}/{link.dc_id}"
-            )
-            return f"> **↪️ [Reply]({url}) {author}:** {snippet}\n"
-        return f"> **↪️ Reply {author}:** {snippet}\n"
+            header = await self.discord.reply_header(link.dc_id)
+            if header:
+                return header
+
+        author, _ = self.fmt.sender_info(reply)
+        return f"-# ╭╴Reply **{discord.utils.escape_markdown(author)}**\n"
 
     def _forward_header(self, message: Message) -> str:
         name = self.fmt.forward_name(message)
         if not name:
             return ""
-        return f"> **↪️ {FORWARD_LABEL} {discord.utils.escape_markdown(name)}**\n"
+        return f"-# ╭╴{FORWARD_LABEL} {discord.utils.escape_markdown(name)}\n"
